@@ -1,0 +1,60 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: parallel-data-migrator-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: source_db
+    command:
+      - --default-authentication-plugin=mysql_native_password
+    volumes:
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  postgres:
+    image: postgres:16
+    container_name: parallel-data-migrator-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: target_db
+    volumes:
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d target_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  migrator:
+    build:
+      context: .
+    profiles:
+      - tool
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      SOURCE_DB_URL: jdbc:mysql://mysql:3306/source_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&useCursorFetch=true
+      SOURCE_DB_USERNAME: root
+      SOURCE_DB_PASSWORD: root
+      TARGET_DB_URL: jdbc:postgresql://postgres:5432/target_db
+      TARGET_DB_USERNAME: postgres
+      TARGET_DB_PASSWORD: postgres
+      MIGRATION_WORKER_THREADS: 4
+      MIGRATION_CHUNK_SIZE: 2
+      MIGRATION_BATCH_SIZE: 2
+      MIGRATION_FETCH_SIZE: 2
+      MIGRATION_RETRY_ATTEMPTS: 3
+      MIGRATION_RETRY_DELAY: PT2S
+    command: ["--help"]
